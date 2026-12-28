@@ -14,6 +14,8 @@ from strategy import H4, M15, atr, crossover_signals, ema, lot_size, resample  #
 
 CFG = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text(encoding="utf-8"))
 CFG["use_session"] = False
+CFG.update({"timeframe": "15m", "tf_seconds": 900, "trend_tf_seconds": 14400,
+            "max_signal_age_minutes": 50, "max_data_age_minutes": 60})
 
 
 def make_m15(start, closes, spread=1.0):
@@ -71,7 +73,7 @@ class BotTests(unittest.TestCase):
         now = t_cross + M15 + 60
         visible = [c for c in m15 if c["t"] <= t_cross + M15]
         return paper_bot.run(d, CFG, now=now, market={"source": "test", "instrument": "test",
-                                                       "m15": visible, "h4": h4}), m15, h4, now
+                                                       "signal": visible, "trend": h4, "trend_tf": H4}), m15, h4, now
 
     def test_entry_then_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -85,7 +87,7 @@ class BotTests(unittest.TestCase):
             last = m15[-1]
             later = m15 + make_m15(last["t"] + M15, [last["c"] + 5 * (i + 1) for i in range(20)])
             now2 = later[-1]["t"] + 60
-            res2 = paper_bot.run(d, CFG, now=now2, market={"source": "test", "instrument": "test", "m15": later, "h4": h4})
+            res2 = paper_bot.run(d, CFG, now=now2, market={"source": "test", "instrument": "test", "signal": later, "trend": h4, "trend_tf": H4})
             trades = json.loads((d / "trades.json").read_text())
             self.assertEqual(len(trades), 1)
             self.assertEqual(trades[0]["exit_reason"], "tp")
@@ -99,10 +101,36 @@ class BotTests(unittest.TestCase):
             start = 1_700_000_000
             m15 = make_m15(start, [2000.0] * 100)
             res = paper_bot.run(d, CFG, now=m15[-1]["t"] + 5 * 3600,
-                                market={"source": "test", "instrument": "test", "m15": m15, "h4": []})
+                                market={"source": "test", "instrument": "test", "signal": m15, "trend": [], "trend_tf": H4})
             self.assertEqual(res["state"]["status"], "market_closed")
             self.assertIsNone(res["state"]["position"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneMinuteTests(unittest.TestCase):
+    def test_one_minute_entry(self):
+        cfg = dict(CFG)
+        cfg.update({"timeframe": "1m", "tf_seconds": 60, "trend_tf_seconds": 900,
+                    "max_signal_age_minutes": 3, "max_data_age_minutes": 10})
+        start = 1_700_000_000 - (1_700_000_000 % 900)
+        closes = [2000 - i * 0.05 for i in range(120)] + [1994 + i * 0.2 for i in range(60)]
+        m1 = []
+        prev = closes[0]
+        for i, c in enumerate(closes):
+            m1.append({"t": start + i * 60, "o": prev, "h": max(prev, c) + 0.1, "l": min(prev, c) - 0.1, "c": c})
+            prev = c
+        trend = [{"t": start - (260 - i) * 900, "o": 1900 + i * 0.3, "h": 1901 + i * 0.3,
+                  "l": 1899 + i * 0.3, "c": 1900 + (i + 1) * 0.3} for i in range(260)]
+        sigs = crossover_signals(paper_bot.closed_candles(m1, m1[-1]["t"] + 60, 60), 20, 50)
+        t_cross = sorted(t for t, v in sigs.items() if v == 1)[0]
+        now = t_cross + 60 + 5
+        visible = [c for c in m1 if c["t"] <= t_cross + 60]
+        with tempfile.TemporaryDirectory() as tmp:
+            res = paper_bot.run(Path(tmp), cfg, now=now, market={"source": "test", "instrument": "test",
+                                "signal": visible, "trend": trend, "trend_tf": 900})
+            self.assertIsNotNone(res["state"]["position"])
+            self.assertTrue(res["traded"])
+            self.assertTrue((Path(tmp) / "candles_15m.json").exists())

@@ -62,9 +62,9 @@ def resample(candles: list[dict], tf_seconds: int) -> list[dict]:
     return out
 
 
-def trend_direction(trend_closed: list[dict], period: int, before_ts: int) -> int:
+def trend_direction(trend_closed: list[dict], period: int, before_ts: int, tf_seconds: int = H4) -> int:
     """+1 if the last trend candle closed before `before_ts` is above its EMA, -1 below, 0 unknown."""
-    usable = [c for c in trend_closed if c["t"] + H4 <= before_ts] if trend_closed else []
+    usable = [c for c in trend_closed if c["t"] + tf_seconds <= before_ts] if trend_closed else []
     if len(usable) < period:
         return 0
     e = ema([c["c"] for c in usable], period)[-1]

@@ -1,7 +1,7 @@
 """Paper-trading bot for XAU/USD (simulation only, no real money, no broker).
 
-Runs the GoldTrendEA strategy on real price data each time it is started (GitHub Actions every
-30 minutes on weekdays). It only acts on what the market does from the moment it runs:
+Runs the GoldTrendEA strategy on real price data each time it is called. bot/loop.py calls it once a
+minute (1-minute chart) inside a long GitHub Actions job. It only acts on what the market does from the moment it runs:
   * entries happen at the latest price at run time, on a signal candle that closed recently;
   * a stop loss / take profit is filled at its level when a candle after the entry touches it;
   * nothing is ever back-filled, edited or deleted. Each run is committed to the `bot-data`
@@ -76,11 +76,11 @@ def position_pnl(pos: dict, exit_price: float, contract_size: float) -> float:
     return round(diff * pos["lots"] * contract_size, 2)
 
 
-def find_exit(pos: dict, candles: list[dict], half_spread: float):
+def find_exit(pos: dict, candles: list[dict], half_spread: float, tf: int = M15):
     """First candle after the entry that touches SL or TP. Candle prices are treated as mid prices:
     a buy closes at bid (mid - half spread), a sell at ask (mid + half spread).
     If one candle touches both, the stop loss is assumed (the worse case)."""
-    start = pos["entry_ts"] - (pos["entry_ts"] % M15) + M15  # skip the candle the entry was made in
+    start = pos["entry_ts"] - (pos["entry_ts"] % tf) + tf  # skip the candle the entry was made in
     for c in candles:
         if c["t"] < start:
             continue
@@ -108,7 +108,7 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
 
     state["runs"] = state.get("runs", 0) + 1
     state["params"] = {k: cfg[k] for k in (
-        "fast_ema", "slow_ema", "use_trend_filter", "trend_ema", "atr_period", "sl_atr_mult",
+        "timeframe", "tf_seconds", "trend_tf_seconds", "fast_ema", "slow_ema", "use_trend_filter", "trend_ema", "atr_period", "sl_atr_mult",
         "tp_atr_mult", "risk_percent", "spread", "contract_size", "use_session",
         "session_start_hour_utc", "session_end_hour_utc") if k in cfg}
     state["last_run"] = iso(now)
@@ -117,15 +117,17 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
 
     if market is None:
         try:
-            market = data_sources.fetch()
+            market = data_sources.fetch(cfg)
         except data_sources.DataError as e:
             state["status"] = "data_error"
             state["message"] = f"Không lấy được dữ liệu giá: {e}"
             save_all(data_dir, state, trades, equity, None)
             return {"events": [state["message"]], "state": state}
 
-    m15 = market["m15"]
-    h4 = market["h4"]
+    tf = int(cfg.get("tf_seconds", M15))
+    trend_tf = int(market.get("trend_tf") or cfg.get("trend_tf_seconds", H4))
+    m15 = market["signal"]          # signal-timeframe candles (1m or 15m)
+    h4 = market.get("trend") or []  # trend-timeframe candles
     state["data_source"] = market.get("source", "")
     state["instrument"] = market.get("instrument", "")
     if not m15:
@@ -143,13 +145,13 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
     state["status"] = "ok" if fresh else "market_closed"
     state["message"] = "" if fresh else "Không có giá mới (thị trường nghỉ hoặc dữ liệu chậm), bot không vào lệnh mới."
 
-    closed = closed_candles(m15, now, M15)
-    h4_closed = closed_candles(h4, now, H4)
+    closed = closed_candles(m15, now, tf)
+    h4_closed = closed_candles(h4, now, trend_tf)
 
     # ---- 1. open position: did the market reach SL or TP? -----------------------------
     pos = state.get("position")
     if pos:
-        hit = find_exit(pos, m15, half)
+        hit = find_exit(pos, m15, half, tf)
         if hit:
             candle, reason, exit_price = hit
             pnl = position_pnl(pos, exit_price, cs)
@@ -183,7 +185,7 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
                 c = closed[i]
                 if last_seen is not None and c["t"] <= last_seen:
                     break
-                if now - (c["t"] + M15) > max_age:
+                if now - (c["t"] + tf) > max_age:
                     break
                 if sigs.get(c["t"]):
                     chosen = (i, c, sigs[c["t"]])
@@ -193,9 +195,9 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
                 ok = True
                 why = ""
                 if cfg.get("use_trend_filter", True):
-                    td = trend_direction(h4_closed, cfg["trend_ema"], c["t"] + M15)
+                    td = trend_direction(h4_closed, cfg["trend_ema"], c["t"] + tf, trend_tf)
                     if td != direction:
-                        ok, why = False, "ngược xu hướng H4"
+                        ok, why = False, "ngược xu hướng khung lớn"
                 if ok and cfg.get("use_session", True) and not in_session(
                         now, cfg["session_start_hour_utc"], cfg["session_end_hour_utc"]):
                     ok, why = False, "ngoài giờ giao dịch"
@@ -252,11 +254,18 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
         equity.append({"t": now, "balance": state["balance"], "equity": eq})
 
     candles = m15[-cfg["candles_to_keep"]:]
-    save_all(data_dir, state, trades, equity, candles)
-    return {"events": events, "state": state}
+    if tf == 15 * 60:
+        c15 = m15[-700:]
+    elif trend_tf == 15 * 60 and h4:
+        c15 = h4[-700:]
+    else:
+        c15 = None
+    save_all(data_dir, state, trades, equity, candles, c15)
+    traded = any(e.startswith(("Mở lệnh", "Đóng lệnh")) for e in events)
+    return {"events": events, "state": state, "traded": traded}
 
 
-def save_all(data_dir: Path, state: dict, trades: list, equity: list, candles) -> None:
+def save_all(data_dir: Path, state: dict, trades: list, equity: list, candles, candles_15m=None) -> None:
     save_json(data_dir / "state.json", state)
     save_json(data_dir / "trades.json", trades)
     save_json(data_dir / "equity.json", equity)
@@ -266,6 +275,9 @@ def save_all(data_dir: Path, state: dict, trades: list, equity: list, candles) -
         save_json(data_dir / "candles.json", slim)
     else:
         slim = load_json(data_dir / "candles.json", [])
+    if candles_15m:
+        save_json(data_dir / "candles_15m.json", [{"t": c["t"], "o": round(c["o"], 3), "h": round(c["h"], 3),
+                                                    "l": round(c["l"], 3), "c": round(c["c"], 3)} for c in candles_15m])
     build_dashboard(data_dir, state, trades, equity, slim)
     readme = data_dir / "README.md"
     if not readme.exists():
@@ -296,7 +308,8 @@ Nhánh này chỉ do bot ghi. Mỗi lần bot chạy là một commit, nên lị
 - `state.json`: số dư ảo, lệnh đang mở, lần chạy gần nhất.
 - `trades.json`: các lệnh đã đóng.
 - `equity.json`: số dư và vốn ảo theo thời gian.
-- `candles.json`: nến 15 phút gần nhất dùng cho biểu đồ.
+- `candles.json`: nến gần nhất của khung tín hiệu (1 phút) cho biểu đồ.
+- `candles_15m.json`: nến 15 phút gần nhất, dùng cho video tổng kết tuần.
 """
 
 

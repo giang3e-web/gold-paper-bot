@@ -1,12 +1,13 @@
 # Bot giao dịch mô phỏng (paper trading), không phải tiền thật.
-# Chạy 15 phút một lần khi thị trường vàng mở cửa (thứ Hai đến thứ Sáu, và tối Chủ nhật giờ UTC).
-# Repo công khai được dùng GitHub Actions miễn phí.
+# Khung 1 phút: mỗi lần chạy là một job dài khoảng 5 giờ 45 phút, kiểm tra giá mỗi phút.
+# Lịch mỗi giờ chỉ để xếp sẵn job tiếp theo: concurrency giữ đúng một job chạy và một job chờ,
+# nên khi job này hết giờ, job chờ chạy tiếp ngay.
 name: Paper bot
 
 on:
   schedule:
-    - cron: "2,17,32,47 * * * 1-5"
-    - cron: "2,17,32,47 22,23 * * 0"
+    - cron: "5 * * * 1-5"
+    - cron: "5 22,23 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -19,36 +20,17 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
-      - name: Open the bot-data branch
-        run: |
-          if git ls-remote --exit-code --heads origin bot-data >/dev/null; then
-            git fetch --depth=1 origin bot-data
-            git worktree add --detach data FETCH_HEAD
-          else
-            git worktree add --detach data
-            cd data
-            git checkout --orphan bot-data
-            git rm -rfq .
-          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: bot-data
+          path: data
 
-      - name: Run the bot
-        env:
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
-        run: python bot/paper_bot.py --data-dir data
-
-      - name: Save the results
+      - name: Run the bot every minute
         run: |
-          cd data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Nothing changed"
-          else
-            git commit -q -m "Bot run $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push origin HEAD:refs/heads/bot-data
-          fi
+          git -C data config user.name "github-actions[bot]"
+          git -C data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python bot/loop.py --data-dir data --minutes 345

@@ -71,7 +71,8 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     state = load(data_dir, "state.json", None)
-    candles = load(data_dir, "candles.json", [])
+    # the video uses 15-minute candles (a week of 1-minute candles would be unreadable)
+    candles = load(data_dir, "candles_15m.json", []) or load(data_dir, "candles.json", [])
     trades = load(data_dir, "trades.json", [])
     equity = load(data_dir, "equity.json", [])
     if not state or not candles:
@@ -124,7 +125,7 @@ def main() -> int:
         # banner
         fig.patches.append(Rectangle((0, 0.935), 1, 0.065, transform=fig.transFigure, color=AMBER, zorder=0))
         fig.text(0.5, 0.967, LABEL, ha="center", va="center", color=BG, fontsize=15, fontweight="bold")
-        fig.text(0.04, 0.895, "Bot vàng XAU/USD · khung 15 phút", color=TEXT, fontsize=18, fontweight="bold", va="center")
+        fig.text(0.04, 0.895, f"Bot vàng XAU/USD · giao dịch khung {state.get('params', {}).get('timeframe', '15m').replace('m', ' phút')}", color=TEXT, fontsize=18, fontweight="bold", va="center")
         fig.text(0.04, 0.855, f"Tổng kết tuần {period} · số dư ảo, giá vàng thật", color=MUTED, fontsize=12, va="center")
 
         shown = bars[:upto]
@@ -262,7 +263,7 @@ def main() -> int:
         + (f" Lãi/lỗ trong tuần: {signed(pnl)}." if done else ""),
         f"Vốn ảo cuối tuần: {money(state['equity'])} (ban đầu {money(state['starting_balance'])}).",
         "",
-        "Chiến lược: EMA 20 cắt EMA 50 khung 15 phút, lọc xu hướng EMA 200 khung 4 giờ, cắt lỗ và chốt lời theo ATR,",
+        "Chiến lược: EMA 20 cắt EMA 50 khung 1 phút, lọc xu hướng EMA 200 khung 15 phút, cắt lỗ và chốt lời theo ATR,",
         "rủi ro 1% số dư ảo mỗi lệnh. Lệnh vào ở giá lúc bot chạy, lệnh ra khi giá chạm cắt lỗ hoặc chốt lời.",
         f"Nguồn giá: {state.get('instrument', '')} ({state.get('data_source', '')}). Có phí chênh lệch giả định, không có trượt giá thật.",
         "",

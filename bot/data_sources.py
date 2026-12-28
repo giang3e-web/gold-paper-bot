@@ -74,7 +74,7 @@ def _yahoo(symbol: str, interval: str, rng: str) -> list[dict]:
     return _align(out, YAHOO_SECONDS.get(interval, 0))
 
 
-YAHOO_SECONDS = {"15m": 15 * 60, "60m": 60 * 60}
+YAHOO_SECONDS = {"1m": 60, "15m": 15 * 60, "60m": 60 * 60}
 
 
 def _align(candles: list[dict], seconds: int) -> list[dict]:
@@ -95,15 +95,25 @@ def _align(candles: list[dict], seconds: int) -> list[dict]:
     return out
 
 
-def fetch(m15_count: int = 500) -> dict:
-    """Returns {"source": str, "instrument": str, "m15": [...], "h4": [...]}."""
+def fetch(cfg: dict | None = None, need_trend: bool = True) -> dict:
+    """Returns {"source", "instrument", "signal": candles, "trend": candles or None, "trend_tf": seconds}.
+
+    1-minute mode always uses Yahoo: polling every minute would pass Twelve Data's free daily limit."""
+    tf = (cfg or {}).get("timeframe", "15m")
+    if tf == "1m":
+        signal = _yahoo("GC=F", "1m", "2d")
+        trend = _yahoo("GC=F", "15m", "5d") if need_trend else None
+        return {"source": "Yahoo Finance", "instrument": "GC=F (hợp đồng tương lai vàng COMEX)",
+                "signal": signal, "trend": trend, "trend_tf": 15 * 60}
+
     key = os.environ.get("TWELVEDATA_API_KEY", "").strip()
     if key:
-        m15 = _twelvedata(key, "15min", m15_count)
-        h4 = _twelvedata(key, "4h", 300)
-        return {"source": "Twelve Data", "instrument": "XAU/USD (giá vàng giao ngay)", "m15": m15, "h4": h4}
+        m15 = _twelvedata(key, "15min", 500)
+        h4 = _twelvedata(key, "4h", 300) if need_trend else None
+        return {"source": "Twelve Data", "instrument": "XAU/USD (giá vàng giao ngay)",
+                "signal": m15, "trend": h4, "trend_tf": H4}
 
     m15 = _yahoo("GC=F", "15m", "5d")
-    h1 = _yahoo("GC=F", "60m", "60d")
-    h4 = resample(h1, H4)
-    return {"source": "Yahoo Finance", "instrument": "GC=F (hợp đồng tương lai vàng COMEX)", "m15": m15, "h4": h4}
+    h4 = resample(_yahoo("GC=F", "60m", "60d"), H4) if need_trend else None
+    return {"source": "Yahoo Finance", "instrument": "GC=F (hợp đồng tương lai vàng COMEX)",
+            "signal": m15, "trend": h4, "trend_tf": H4}
