@@ -1,7 +1,7 @@
 """Real XAU/USD price data from free sources.
 
 1. Twelve Data (spot XAU/USD), used when the TWELVEDATA_API_KEY secret is set. Free plan: 800 requests/day.
-2. Yahoo Finance (COMEX gold futures GC=F) as a fallback with no key. Unofficial and sometimes refuses
+2. Yahoo Finance (COMEX gold futures GC=F) as a fallback with no key (and always for the 1-minute chart). Unofficial and sometimes refuses
    requests from cloud servers; futures trade a few dollars above spot.
 
 Returns candles as {"t": open time unix seconds UTC, "o", "h", "l", "c"}, oldest first,
@@ -74,7 +74,7 @@ def _yahoo(symbol: str, interval: str, rng: str) -> list[dict]:
     return _align(out, YAHOO_SECONDS.get(interval, 0))
 
 
-YAHOO_SECONDS = {"1m": 60, "15m": 15 * 60, "60m": 60 * 60}
+YAHOO_SECONDS = {"1m": 60, "5m": 5 * 60, "15m": 15 * 60, "60m": 60 * 60}
 
 
 def _align(candles: list[dict], seconds: int) -> list[dict]:
@@ -107,6 +107,17 @@ def fetch(cfg: dict | None = None, need_trend: bool = True) -> dict:
                 "signal": signal, "trend": trend, "trend_tf": 15 * 60}
 
     key = os.environ.get("TWELVEDATA_API_KEY", "").strip()
+    if tf == "5m":
+        if key:
+            m5 = _twelvedata(key, "5min", 500)
+            h1 = _twelvedata(key, "1h", 300) if need_trend else None
+            return {"source": "Twelve Data", "instrument": "XAU/USD (giá vàng giao ngay)",
+                    "signal": m5, "trend": h1, "trend_tf": 3600}
+        m5 = _yahoo("GC=F", "5m", "5d")
+        h1 = _yahoo("GC=F", "60m", "60d") if need_trend else None
+        return {"source": "Yahoo Finance", "instrument": "GC=F (hợp đồng tương lai vàng COMEX)",
+                "signal": m5, "trend": h1, "trend_tf": 3600}
+
     if key:
         m15 = _twelvedata(key, "15min", 500)
         h4 = _twelvedata(key, "4h", 300) if need_trend else None

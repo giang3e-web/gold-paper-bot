@@ -1,7 +1,7 @@
 """Paper-trading bot for XAU/USD (simulation only, no real money, no broker).
 
-Runs the GoldTrendEA strategy on real price data each time it is called. bot/loop.py calls it once a
-minute (1-minute chart) inside a long GitHub Actions job. It only acts on what the market does from the moment it runs:
+Runs the GoldTrendEA strategy on real price data each time it is started: GitHub Actions starts it
+every 5 minutes for the 5-minute chart (bot/loop.py can instead call it every minute for the 1-minute chart). It only acts on what the market does from the moment it runs:
   * entries happen at the latest price at run time, on a signal candle that closed recently;
   * a stop loss / take profit is filled at its level when a candle after the entry touches it;
   * nothing is ever back-filled, edited or deleted. Each run is committed to the `bot-data`
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import data_sources
 from strategy import (H4, M15, atr, closed_candles, crossover_signals, in_session,
-                      lot_size, trend_direction)
+                      lot_size, resample, trend_direction)
 
 ROOT = Path(__file__).resolve().parent.parent
 SIM_LABEL = "Giao dịch mô phỏng (paper trading), không phải tiền thật"
@@ -255,9 +255,9 @@ def run(data_dir: Path, cfg: dict, now: int | None = None, market: dict | None =
 
     candles = m15[-cfg["candles_to_keep"]:]
     if tf == 15 * 60:
-        c15 = m15[-700:]
-    elif trend_tf == 15 * 60 and h4:
-        c15 = h4[-700:]
+        c15 = m15
+    elif tf < 15 * 60:
+        c15 = resample(m15, 15 * 60)
     else:
         c15 = None
     save_all(data_dir, state, trades, equity, candles, c15)
@@ -276,8 +276,12 @@ def save_all(data_dir: Path, state: dict, trades: list, equity: list, candles, c
     else:
         slim = load_json(data_dir / "candles.json", [])
     if candles_15m:
-        save_json(data_dir / "candles_15m.json", [{"t": c["t"], "o": round(c["o"], 3), "h": round(c["h"], 3),
-                                                    "l": round(c["l"], 3), "c": round(c["c"], 3)} for c in candles_15m])
+        # keep about a week of 15-minute candles for the weekly video, newest data wins
+        merged = {c["t"]: c for c in load_json(data_dir / "candles_15m.json", [])}
+        for c in candles_15m:
+            merged[c["t"]] = {"t": c["t"], "o": round(c["o"], 3), "h": round(c["h"], 3),
+                              "l": round(c["l"], 3), "c": round(c["c"], 3)}
+        save_json(data_dir / "candles_15m.json", [merged[t] for t in sorted(merged)][-700:])
     build_dashboard(data_dir, state, trades, equity, slim)
     readme = data_dir / "README.md"
     if not readme.exists():
@@ -308,7 +312,7 @@ Nhánh này chỉ do bot ghi. Mỗi lần bot chạy là một commit, nên lị
 - `state.json`: số dư ảo, lệnh đang mở, lần chạy gần nhất.
 - `trades.json`: các lệnh đã đóng.
 - `equity.json`: số dư và vốn ảo theo thời gian.
-- `candles.json`: nến gần nhất của khung tín hiệu (1 phút) cho biểu đồ.
+- `candles.json`: nến gần nhất của khung tín hiệu (5 phút) cho biểu đồ.
 - `candles_15m.json`: nến 15 phút gần nhất, dùng cho video tổng kết tuần.
 """
 

@@ -134,3 +134,29 @@ class OneMinuteTests(unittest.TestCase):
             self.assertIsNotNone(res["state"]["position"])
             self.assertTrue(res["traded"])
             self.assertTrue((Path(tmp) / "candles_15m.json").exists())
+
+
+class FiveMinuteTests(unittest.TestCase):
+    def test_five_minute_entry_and_15m_candles(self):
+        cfg = dict(CFG)
+        cfg.update({"timeframe": "5m", "tf_seconds": 300, "trend_tf_seconds": 3600,
+                    "max_signal_age_minutes": 12, "max_data_age_minutes": 20})
+        start = 1_700_000_000 - (1_700_000_000 % 3600)
+        closes = [2000 - i * 0.2 for i in range(120)] + [1976 + i * 0.8 for i in range(60)]
+        m5 = []
+        prev = closes[0]
+        for i, c in enumerate(closes):
+            m5.append({"t": start + i * 300, "o": prev, "h": max(prev, c) + 0.3, "l": min(prev, c) - 0.3, "c": c})
+            prev = c
+        trend = [{"t": start - (260 - i) * 3600, "o": 1800 + i, "h": 1801 + i, "l": 1799 + i, "c": 1801 + i}
+                 for i in range(260)]
+        sigs = crossover_signals(paper_bot.closed_candles(m5, m5[-1]["t"] + 300, 300), 20, 50)
+        t_cross = sorted(t for t, v in sigs.items() if v == 1)[0]
+        now = t_cross + 300 + 240   # run 4 minutes after the signal candle closed
+        visible = [c for c in m5 if c["t"] <= t_cross + 300]
+        with tempfile.TemporaryDirectory() as tmp:
+            res = paper_bot.run(Path(tmp), cfg, now=now, market={"source": "test", "instrument": "test",
+                                "signal": visible, "trend": trend, "trend_tf": 3600})
+            self.assertIsNotNone(res["state"]["position"])
+            c15 = json.loads((Path(tmp) / "candles_15m.json").read_text())
+            self.assertTrue(all(c["t"] % 900 == 0 for c in c15))

@@ -1,9 +1,9 @@
 {
-  "_note": "Thông số bot mô phỏng. Khung tín hiệu 1 phút, lọc xu hướng bằng EMA 200 khung 15 phút. Sửa ở đây rồi commit lên nhánh main.",
+  "_note": "Thông số bot mô phỏng. Khung tín hiệu 5 phút, lọc xu hướng bằng EMA 200 khung 1 giờ. timeframe có thể là 1m, 5m hoặc 15m.",
   "instrument_label": "XAU/USD",
-  "timeframe": "1m",
-  "tf_seconds": 60,
-  "trend_tf_seconds": 900,
+  "timeframe": "5m",
+  "tf_seconds": 300,
+  "trend_tf_seconds": 3600,
   "starting_balance": 10000.0,
   "currency": "USD",
   "risk_percent": 1.0,
@@ -22,8 +22,8 @@
   "use_session": true,
   "session_start_hour_utc": 6,
   "session_end_hour_utc": 18,
-  "max_signal_age_minutes": 3,
-  "max_data_age_minutes": 10,
-  "equity_point_minutes": 15,
-  "candles_to_keep": 1500
+  "max_signal_age_minutes": 20,
+  "max_data_age_minutes": 20,
+  "equity_point_minutes": 30,
+  "candles_to_keep": 600
 }
