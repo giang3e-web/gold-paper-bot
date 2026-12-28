@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot vàng XAU/USD · Mô phỏng</title>
+<meta name="claude:search" content="Trang theo dõi bot giao dịch vàng XAU/USD mô phỏng (paper trading), giao diện tối giống TradingView. Có biểu đồ nến 15 phút với EMA và điểm vào ra lệnh, số dư ảo, tỷ lệ thắng, sụt giảm vốn, đường vốn và lịch sử lệnh.">
+<style>
+  :root{--bg:#131722;--panel:#1e222d;--border:#2a2e39;--text:#d1d4dc;--muted:#787b86;
+        --up:#089981;--down:#f23645;--blue:#2962ff;--amber:#f7a600}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+  .sim{position:sticky;top:0;z-index:50;background:var(--amber);color:#131722;font-weight:700;text-align:center;
+       padding:7px 10px;letter-spacing:.3px;font-size:13px}
+  .top{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--border)}
+  .sym{font-size:18px;font-weight:700}
+  .tf{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:2px 7px;color:var(--muted)}
+  .px{font-size:18px;font-weight:600}
+  .muted{color:var(--muted)}
+  .pill{border-radius:10px;padding:2px 9px;font-size:12px;font-weight:600}
+  .pill.ok{background:rgba(8,153,129,.18);color:var(--up)}
+  .pill.warn{background:rgba(247,166,0,.18);color:var(--amber)}
+  .pill.bad{background:rgba(242,54,69,.18);color:var(--down)}
+  .grid{display:grid;grid-template-columns:1fr 300px;gap:0;min-height:520px}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+  #chart{height:520px;border-right:1px solid var(--border)}
+  @media (max-width:900px){#chart{height:380px;border-right:0}}
+  .side{padding:12px 14px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:10px 12px}
+  .card h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600}
+  .kv{display:flex;justify-content:space-between;padding:3px 0}
+  .kv b{font-weight:600}
+  .up{color:var(--up)} .down{color:var(--down)}
+  .section{border-top:1px solid var(--border);padding:12px 16px}
+  .section h2{font-size:14px;margin:0 0 10px}
+  #equity{height:200px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap}
+  th{color:var(--muted);font-weight:600}
+  th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+  .tablewrap{overflow-x:auto}
+  .empty{padding:40px 16px;text-align:center;color:var(--muted)}
+  footer{border-top:1px solid var(--border);padding:12px 16px;color:var(--muted);font-size:12px}
+  footer a{color:var(--muted)}
+  .legend{position:absolute;left:10px;top:8px;z-index:5;font-size:12px;pointer-events:none}
+  .chartbox{position:relative}
+</style>
+</head>
+<body>
+<div class="sim">GIAO DỊCH MÔ PHỎNG (PAPER TRADING), KHÔNG PHẢI TIỀN THẬT</div>
+
+<div class="top">
+  <span class="sym" id="sym">XAU/USD</span>
+  <span class="tf">15m</span>
+  <span class="px" id="px">–</span>
+  <span id="status" class="pill warn">Đang tải</span>
+  <span class="muted" id="updated"></span>
+  <span class="muted" id="source"></span>
+</div>
+
+<div id="app">
+  <div class="grid">
+    <div class="chartbox">
+      <div class="legend muted" id="legend"></div>
+      <div id="chart"></div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <h3>Tài khoản ảo</h3>
+        <div class="kv"><span>Số dư ban đầu</span><b id="k-start">–</b></div>
+        <div class="kv"><span>Số dư</span><b id="k-bal">–</b></div>
+        <div class="kv"><span>Vốn (gồm lệnh mở)</span><b id="k-eq">–</b></div>
+        <div class="kv"><span>Lãi/lỗ</span><b id="k-pnl">–</b></div>
+      </div>
+      <div class="card">
+        <h3>Thống kê</h3>
+        <div class="kv"><span>Số lệnh đã đóng</span><b id="k-n">–</b></div>
+        <div class="kv"><span>Tỷ lệ thắng</span><b id="k-wr">–</b></div>
+        <div class="kv"><span>Profit factor</span><b id="k-pf">–</b></div>
+        <div class="kv"><span>Sụt giảm vốn tối đa</span><b id="k-dd">–</b></div>
+        <div class="kv"><span>Bắt đầu chạy</span><b id="k-since">–</b></div>
+      </div>
+      <div class="card">
+        <h3>Lệnh đang mở</h3>
+        <div id="openpos" class="muted">Không có lệnh nào đang mở.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Đường vốn ảo</h2>
+    <div id="equity"></div>
+  </div>
+
+  <div class="section">
+    <h2>Lịch sử lệnh</h2>
+    <div class="tablewrap"><table id="hist">
+      <thead><tr><th>#</th><th>Lệnh</th><th>Lot</th><th>Giờ vào</th><th>Giá vào</th><th>Giờ ra</th><th>Giá ra</th><th>Lý do</th><th>Lãi/lỗ</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <div id="hist-empty" class="empty" style="display:none">Bot chưa đóng lệnh nào.</div>
+  </div>
+</div>
+
+<footer>
+  <div><b>Giao dịch mô phỏng (paper trading), không phải tiền thật.</b> Bot chạy chiến lược của EA GoldTrendEA trên giá vàng thật,
+  với số dư ảo. Lệnh vào ở giá lúc bot chạy, lệnh ra khi giá chạm SL hoặc TP. Kết quả quá khứ không bảo đảm kết quả tương lai.
+  Đây không phải lời khuyên đầu tư.</div>
+  <div style="margin-top:6px">Biểu đồ dùng thư viện mã nguồn mở Lightweight Charts™ của
+  <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a>. Giờ hiển thị theo giờ máy của bạn.</div>
+</footer>
+
+<script>window.BOT_DATA = null;</script>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+(function(){
+  const TZ = -new Date().getTimezoneOffset() * 60;   // show chart times in the viewer's local time
+  const M15 = 900;
+  const $ = id => document.getElementById(id);
+  const money = (v, ccy) => (v == null || isNaN(v)) ? '–' :
+      (v < 0 ? '-' : '') + Math.abs(v).toLocaleString('vi-VN', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' ' + (ccy || 'USD');
+  const signed = (v, ccy) => (v > 0 ? '+' : '') + money(v, ccy);
+  const cls = v => v > 0 ? 'up' : (v < 0 ? 'down' : '');
+  const fmtTime = ts => ts ? new Date(ts * 1000).toLocaleString('vi-VN', {hour12:false, day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '–';
+  const fmtIso = s => s ? fmtTime(Date.parse(s) / 1000) : '–';
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+  async function loadData(){
+    if (window.BOT_DATA) return window.BOT_DATA;
+    if (location.protocol === 'file:') return null;
+    try {
+      const get = f => fetch(f, {cache:'no-store'}).then(r => r.ok ? r.json() : null);
+      const [state, trades, equity, candles] = await Promise.all(['state.json','trades.json','equity.json','candles.json'].map(get));
+      if (!state) return null;
+      return {state, trades: trades || [], equity: equity || [], candles: candles || []};
+    } catch (e) { return null; }
+  }
+
+  function ema(vals, p){
+    const out = new Array(vals.length).fill(null);
+    if (vals.length < p) return out;
+    const k = 2 / (p + 1);
+    let prev = vals.slice(0, p).reduce((a, b) => a + b, 0) / p;
+    out[p - 1] = prev;
+    for (let i = p; i < vals.length; i++){ prev = vals[i] * k + prev * (1 - k); out[i] = prev; }
+    return out;
+  }
+
+  function maxDrawdown(points){
+    let peak = -Infinity, dd = 0, ddPct = 0;
+    for (const p of points){
+      const v = p.equity;
+      if (v > peak) peak = v;
+      if (peak > 0 && peak - v > dd){ dd = peak - v; ddPct = dd / peak * 100; }
+    }
+    return {dd, ddPct};
+  }
+
+  function render(data){
+    const st = data.state, trades = data.trades || [], eqPts = data.equity || [], candles = data.candles || [];
+    const ccy = st.currency || 'USD';
+    const params = st.params || {fast_ema:20, slow_ema:50};
+
+    $('sym').textContent = 'XAU/USD';
+    $('px').textContent = st.last_price != null ? Number(st.last_price).toFixed(2) : '–';
+    $('updated').textContent = 'Bot chạy lần cuối: ' + fmtIso(st.last_run);
+    $('source').textContent = st.instrument ? ('Dữ liệu: ' + st.instrument + ' · ' + st.data_source) : '';
+
+    const ageMin = st.last_run ? (Date.now() - Date.parse(st.last_run)) / 60000 : Infinity;
+    const s = $('status');
+    if (st.status === 'data_error'){ s.className = 'pill bad'; s.textContent = 'Lỗi dữ liệu'; s.title = st.message || ''; }
+    else if (ageMin > 90){ s.className = 'pill warn'; s.textContent = 'Bot chưa chạy lại (' + Math.round(ageMin / 60) + ' giờ)'; }
+    else if (st.status === 'market_closed'){ s.className = 'pill warn'; s.textContent = 'Thị trường nghỉ'; }
+    else { s.className = 'pill ok'; s.textContent = 'Bot đang chạy'; }
+
+    // account + stats
+    const start = st.starting_balance, bal = st.balance, eq = st.equity;
+    $('k-start').textContent = money(start, ccy);
+    $('k-bal').textContent = money(bal, ccy);
+    $('k-eq').textContent = money(eq, ccy);
+    const pnl = eq - start;
+    $('k-pnl').innerHTML = '<span class="' + cls(pnl) + '">' + signed(pnl, ccy) + ' (' + (pnl / start * 100).toFixed(2) + '%)</span>';
+    const wins = trades.filter(t => t.pnl > 0), losses = trades.filter(t => t.pnl < 0);
+    $('k-n').textContent = trades.length + (trades.length ? ' (' + wins.length + ' thắng, ' + losses.length + ' thua)' : '');
+    $('k-wr').textContent = trades.length ? (wins.length / trades.length * 100).toFixed(1) + '%' : '–';
+    const gw = wins.reduce((a, t) => a + t.pnl, 0), gl = -losses.reduce((a, t) => a + t.pnl, 0);
+    $('k-pf').textContent = gl > 0 ? (gw / gl).toFixed(2) : (gw > 0 ? '∞' : '–');
+    const dd = maxDrawdown(eqPts);
+    $('k-dd').textContent = eqPts.length ? money(dd.dd, ccy) + ' (' + dd.ddPct.toFixed(2) + '%)' : '–';
+    $('k-since').textContent = fmtIso(st.started_at);
+
+    // open position
+    const p = st.position;
+    if (p){
+      $('openpos').innerHTML =
+        '<div class="kv"><span>#' + p.id + ' ' + (p.side === 'buy' ? '<b class="up">MUA</b>' : '<b class="down">BÁN</b>') + '</span><b>' + p.lots + ' lot</b></div>' +
+        '<div class="kv"><span>Giá vào</span><b>' + Number(p.entry_price).toFixed(2) + '</b></div>' +
+        '<div class="kv"><span>Cắt lỗ (SL)</span><b class="down">' + Number(p.sl).toFixed(2) + '</b></div>' +
+        '<div class="kv"><span>Chốt lời (TP)</span><b class="up">' + (p.tp != null ? Number(p.tp).toFixed(2) : '–') + '</b></div>' +
+        '<div class="kv"><span>Vào lúc</span><b>' + fmtIso(p.entry_time) + '</b></div>' +
+        '<div class="kv"><span>Lãi/lỗ tạm tính</span><b class="' + cls(p.unrealized_pnl) + '">' + signed(p.unrealized_pnl || 0, ccy) + '</b></div>';
+    }
+
+    // history table (newest first)
+    const tb = $('hist').querySelector('tbody');
+    tb.innerHTML = '';
+    if (!trades.length) $('hist-empty').style.display = 'block';
+    trades.slice().reverse().forEach(t => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + t.id + '</td>' +
+        '<td class="' + (t.side === 'buy' ? 'up' : 'down') + '">' + (t.side === 'buy' ? 'Mua' : 'Bán') + '</td>' +
+        '<td>' + t.lots + '</td><td>' + fmtIso(t.entry_time) + '</td><td>' + Number(t.entry_price).toFixed(2) + '</td>' +
+        '<td>' + fmtIso(t.exit_time) + '</td><td>' + Number(t.exit_price).toFixed(2) + '</td>' +
+        '<td>' + (t.exit_reason === 'tp' ? 'Chốt lời' : t.exit_reason === 'sl' ? 'Cắt lỗ' : esc(t.exit_reason || '')) + '</td>' +
+        '<td class="' + cls(t.pnl) + '">' + signed(t.pnl, ccy) + '</td>';
+      tb.appendChild(tr);
+    });
+
+    if (typeof LightweightCharts === 'undefined'){
+      $('chart').innerHTML = '<div class="empty">Không tải được thư viện biểu đồ (cần kết nối mạng).</div>';
+      return;
+    }
+    const base = {
+      layout:{background:{type:'solid', color:'#131722'}, textColor:'#d1d4dc', attributionLogo:false},
+      grid:{vertLines:{color:'#1f2430'}, horzLines:{color:'#1f2430'}},
+      rightPriceScale:{borderColor:'#2a2e39'},
+      timeScale:{borderColor:'#2a2e39', timeVisible:true, secondsVisible:false},
+      crosshair:{mode:0},
+      watermark:{visible:true, text:'MÔ PHỎNG · PAPER TRADING', color:'rgba(247,166,0,0.10)', fontSize:36},
+      autoSize:true,
+    };
+
+    // price chart
+    const chart = LightweightCharts.createChart($('chart'), base);
+    const cs = chart.addCandlestickSeries({upColor:'#089981', downColor:'#f23645', borderVisible:false,
+                                            wickUpColor:'#089981', wickDownColor:'#f23645'});
+    const bars = candles.map(c => ({time:c.t + TZ, open:c.o, high:c.h, low:c.l, close:c.c}));
+    cs.setData(bars);
+    const closes = candles.map(c => c.c);
+    const fastP = params.fast_ema || 20, slowP = params.slow_ema || 50;
+    const fl = chart.addLineSeries({color:'#2962ff', lineWidth:1, priceLineVisible:false, lastValueVisible:false});
+    const sl = chart.addLineSeries({color:'#ff9800', lineWidth:1, priceLineVisible:false, lastValueVisible:false});
+    const ef = ema(closes, fastP), es = ema(closes, slowP);
+    fl.setData(candles.map((c, i) => ef[i] == null ? null : {time:c.t + TZ, value:ef[i]}).filter(Boolean));
+    sl.setData(candles.map((c, i) => es[i] == null ? null : {time:c.t + TZ, value:es[i]}).filter(Boolean));
+    $('legend').innerHTML = '<span style="color:#2962ff">EMA ' + fastP + '</span> · <span style="color:#ff9800">EMA ' + slowP + '</span>';
+
+    // markers for real recorded entries/exits that fall inside the candle range
+    const first = candles.length ? candles[0].t : Infinity;
+    const barT = ts => ts - (ts % M15);
+    const markers = [];
+    const all = trades.concat(p ? [p] : []);
+    all.forEach(t => {
+      const et = barT(t.entry_ts);
+      if (et >= first) markers.push({time:et + TZ, position: t.side === 'buy' ? 'belowBar' : 'aboveBar',
+        color: t.side === 'buy' ? '#089981' : '#f23645', shape: t.side === 'buy' ? 'arrowUp' : 'arrowDown',
+        text: (t.side === 'buy' ? 'Mua #' : 'Bán #') + t.id});
+      if (t.exit_ts){
+        const xt = barT(t.exit_candle_t || t.exit_ts);
+        if (xt >= first) markers.push({time:xt + TZ, position: t.side === 'buy' ? 'aboveBar' : 'belowBar',
+          color: t.pnl >= 0 ? '#089981' : '#f23645', shape:'circle',
+          text: 'Đóng #' + t.id + ' ' + (t.pnl >= 0 ? '+' : '') + t.pnl.toFixed(2)});
+      }
+    });
+    markers.sort((a, b) => a.time - b.time);
+    cs.setMarkers(markers);
+
+    if (p){
+      cs.createPriceLine({price:p.entry_price, color:'#2962ff', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'Vào #' + p.id});
+      cs.createPriceLine({price:p.sl, color:'#f23645', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'SL'});
+      if (p.tp != null) cs.createPriceLine({price:p.tp, color:'#089981', lineWidth:1, lineStyle:2, axisLabelVisible:true, title:'TP'});
+    }
+    chart.timeScale().fitContent();
+
+    // equity chart
+    const ec = LightweightCharts.createChart($('equity'), Object.assign({}, base,
+      {watermark:{visible:false}, rightPriceScale:{borderColor:'#2a2e39'}}));
+    const area = ec.addAreaSeries({lineColor:'#2962ff', topColor:'rgba(41,98,255,0.35)', bottomColor:'rgba(41,98,255,0.02)', lineWidth:2});
+    const seen = new Set();
+    area.setData(eqPts.filter(e => { const k = e.t; if (seen.has(k)) return false; seen.add(k); return true; })
+                      .map(e => ({time:e.t + TZ, value:e.equity})));
+    const bl = ec.addLineSeries({color:'#787b86', lineWidth:1, lineStyle:2, priceLineVisible:false, lastValueVisible:false});
+    if (eqPts.length) bl.setData([{time:eqPts[0].t + TZ, value:start}, {time:eqPts[eqPts.length - 1].t + TZ + (eqPts.length === 1 ? 60 : 0), value:start}]);
+    ec.timeScale().fitContent();
+  }
+
+  loadData().then(data => {
+    if (!data || !data.state){
+      $('app').innerHTML = '<div class="empty">Chưa có dữ liệu. Bot chưa chạy lần nào, hoặc trang này được mở mà không có dữ liệu của bot.</div>';
+      $('status').className = 'pill warn'; $('status').textContent = 'Chưa có dữ liệu';
+      return;
+    }
+    render(data);
+  });
+})();
+</script>
+</body>
+</html>

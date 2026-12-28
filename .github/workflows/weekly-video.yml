@@ -1,0 +1,36 @@
+# Video tổng kết tuần của bot mô phỏng (paper trading), không phải tiền thật.
+# Chạy sáng thứ Bảy (09:00 giờ Việt Nam). Tải video ở tab Actions → Weekly video → Artifacts.
+name: Weekly video
+
+on:
+  schedule:
+    - cron: "0 2 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: bot-data
+          path: data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tools
+        run: |
+          pip install -r bot/requirements-video.txt
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+      - name: Make the video
+        run: python bot/make_video.py --data-dir data --out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-tong-ket-tuan
+          path: out/
+          retention-days: 30
