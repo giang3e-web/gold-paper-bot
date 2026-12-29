@@ -1,1 +1,27 @@
-[]
+[
+ {
+  "id": 1,
+  "side": "sell",
+  "lots": 0.21,
+  "entry_ts": 1798538540,
+  "entry_time": "2026-12-29T10:02:20Z",
+  "entry_price": 3618.25,
+  "sl": 3622.932,
+  "tp": 3608.886,
+  "signal_candle_t": 1798537500,
+  "atr": 3.121,
+  "balance_before": 10000.0,
+  "source": "Yahoo Finance",
+  "recorded_open_at": "2026-12-29T10:02:20Z",
+  "current_price": 3618.55,
+  "unrealized_pnl": -6.3,
+  "exit_ts": 1798538700,
+  "exit_time": "2026-12-29T10:05:00Z",
+  "exit_candle_t": 1798538700,
+  "exit_price": 3622.932,
+  "exit_reason": "sl",
+  "pnl": -98.32,
+  "balance_after": 9901.68,
+  "recorded_close_at": "2026-12-29T10:48:23Z"
+ }
+]
